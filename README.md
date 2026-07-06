@@ -93,7 +93,7 @@ REFRESH_TOKEN_EXPIRE_DAYS=30
 
 ### 2. iOS
 
-- `KadoZero/Config/Local.xcconfig` に API URL を設定
+- Xcode の Build Settings (`KADOZERO_API_BASE_URL`) に API URL を設定 (詳細は docs/セットアップ完全ガイド.md)
 
 ```xcconfig
 KADOZERO_API_BASE_URL = https://<your-api-host>
