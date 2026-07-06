@@ -1,0 +1,18 @@
+# macOS
+.DS_Store
+
+# Xcode
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# Local config (API keys / URLs)
+KadoZero/Config/Local.xcconfig
+
+# Python backend
+KadoZero/backend/.venv/
+KadoZero/backend/.env
+__pycache__/
+*.pyc
