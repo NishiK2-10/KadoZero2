@@ -24,6 +24,7 @@ struct MessageItem: Identifiable, Equatable {
     let senderID: String
     var body: String
     var originalBody: String?
+    let kind: String
     var replyTo: ReplyPreview?
     var reactions: [ReactionGroup]
     var createdAt: Date
@@ -36,6 +37,7 @@ struct MessageItem: Identifiable, Equatable {
         self.senderID = dto.senderId
         self.body = dto.body
         self.originalBody = dto.originalBody
+        self.kind = dto.kind
         self.replyTo = dto.replyTo
         self.reactions = dto.reactions
         self.createdAt = dto.createdAt
@@ -43,12 +45,13 @@ struct MessageItem: Identifiable, Equatable {
         self.isDeleted = dto.isDeleted
     }
 
-    init(localID: String, senderID: String, body: String, replyTo: ReplyPreview?) {
+    init(localID: String, senderID: String, body: String, replyTo: ReplyPreview?, kind: String = "text") {
         self.id = localID
         self.serverID = nil
         self.senderID = senderID
         self.body = body
         self.originalBody = nil
+        self.kind = kind
         self.replyTo = replyTo
         self.reactions = []
         self.createdAt = Date()
@@ -74,7 +77,7 @@ final class ConversationViewModel {
     let currentUserID: String
     let partnerName: String
 
-    private let session: SessionStore
+    let session: SessionStore
     private var wsHandlerID: UUID?
     private var typingResetTask: Task<Void, Never>?
     private var lastTypingSentAt: Date = .distantPast
@@ -230,8 +233,55 @@ final class ConversationViewModel {
         Task { await analyzeAndSend(originalText: original, localID: localID, reply: reply) }
     }
 
+    /// スタンプ送信 (AI変換なし・即時)
+    func sendSticker(_ payload: StickerPayload) {
+        errorMessage = nil
+        let localID = "local-" + UUID().uuidString
+        messages.append(
+            MessageItem(
+                localID: localID,
+                senderID: currentUserID,
+                body: payload.body,
+                replyTo: nil,
+                kind: "sticker"
+            )
+        )
+        Task {
+            do {
+                let sent = try await session.withAuth { [self] token in
+                    try await session.client.sendMessage(
+                        accessToken: token,
+                        conversationID: conversationID,
+                        clientMessageID: localID.replacingOccurrences(of: "local-", with: ""),
+                        body: payload.body,
+                        originalBody: nil,
+                        replyToID: nil,
+                        kind: "sticker"
+                    )
+                }
+                if let dupIndex = messages.firstIndex(where: { $0.serverID == sent.id && $0.id != localID }) {
+                    messages.remove(at: dupIndex)
+                }
+                if let index = messages.firstIndex(where: { $0.id == localID }) {
+                    messages[index] = MessageItem(dto: sent)
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+                if let index = messages.firstIndex(where: { $0.id == localID }) {
+                    messages[index].state = .failed
+                }
+            }
+        }
+    }
+
     func retry(_ item: MessageItem) {
-        guard item.state == .failed, let original = pendingOriginalTexts[item.id] else { return }
+        guard item.state == .failed else { return }
+        if item.kind == "sticker", let payload = StickerPayload(body: item.body) {
+            messages.removeAll { $0.id == item.id }
+            sendSticker(payload)
+            return
+        }
+        guard let original = pendingOriginalTexts[item.id] else { return }
         if let index = messages.firstIndex(where: { $0.id == item.id }) {
             messages[index].state = .sending
         }

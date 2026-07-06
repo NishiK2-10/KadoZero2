@@ -165,7 +165,7 @@ struct ChatListView: View {
             case .messageNew(let dto):
                 if let index = conversations.firstIndex(where: { $0.id == dto.conversationId }) {
                     var conv = conversations[index]
-                    conv.lastMessage = dto.body
+                    conv.lastMessage = dto.kind == "sticker" ? "スタンプを送信しました" : dto.body
                     conv.lastMessageAt = dto.createdAt
                     if dto.senderId != session.currentUserID {
                         conv.unreadCount += 1

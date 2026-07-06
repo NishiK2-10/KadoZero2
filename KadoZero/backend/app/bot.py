@@ -83,7 +83,13 @@ def _build_reply(text: str) -> tuple[str, bool, bool]:
     return random.choice(_DEFAULT_REPLIES), False, False
 
 
-def schedule_bot_reply(bot_user_id: str, conversation_id: str, user_message_id: str, user_text: str) -> None:
+def schedule_bot_reply(
+    bot_user_id: str,
+    conversation_id: str,
+    user_message_id: str,
+    user_text: str,
+    kind: str = "text",
+) -> None:
     """ユーザーのメッセージに対する自動返信をバックグラウンドで実行。"""
 
     def worker() -> None:
@@ -116,7 +122,12 @@ def schedule_bot_reply(bot_user_id: str, conversation_id: str, user_message_id: 
             except Exception:
                 pass
 
-            reply_text, as_reply, with_heart = _build_reply(user_text)
+            if kind == "sticker":
+                reply_text, as_reply, with_heart = (
+                    "スタンプ届きました！いいセンスですね 🎉", False, True
+                )
+            else:
+                reply_text, as_reply, with_heart = _build_reply(user_text)
 
             # 3. リアクション
             if with_heart:

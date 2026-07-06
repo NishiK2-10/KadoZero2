@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import binascii
 import os
 import re
 import uuid
@@ -7,7 +9,7 @@ from datetime import datetime, timedelta
 
 import jwt
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -21,6 +23,7 @@ from .db_models import (
     Message,
     MessageReaction,
     RefreshToken,
+    Sticker,
     User,
     utc_now,
 )
@@ -49,6 +52,8 @@ from .schemas import (
     ReplyPreview,
     SearchResult,
     SignupRequest,
+    StickerMeta,
+    StickerUploadRequest,
 )
 from .security import (
     create_access_token,
@@ -483,12 +488,16 @@ def _conversation_summary(
             partner_info = PartnerInfo(id=partner.id, handle=partner.handle, display_name=partner.display_name)
             title = partner.display_name
 
+    last_preview = None
+    if last_msg:
+        last_preview = "スタンプを送信しました" if last_msg.kind == "sticker" else last_msg.body
+
     return ConversationSummaryResponse(
         id=conv.id,
         kind=conv.kind,
         title=title,
         partner=partner_info,
-        last_message=last_msg.body if last_msg else None,
+        last_message=last_preview,
         last_message_at=last_msg.created_at if last_msg else conv.last_message_at,
         unread_count=int(unread),
     )
@@ -729,6 +738,18 @@ def create_message(
     if not payload.body.strip():
         raise HTTPException(status_code=400, detail="body is required")
 
+    kind = payload.kind if payload.kind in ("text", "sticker") else "text"
+    if kind == "sticker":
+        if payload.body.startswith("img:"):
+            sticker = db.get(Sticker, payload.body[4:])
+            if not sticker or sticker.deleted_at is not None:
+                raise HTTPException(status_code=400, detail="sticker not found")
+        elif payload.body.startswith("emoji:"):
+            if len(payload.body) > 40:
+                raise HTTPException(status_code=400, detail="invalid emoji sticker")
+        else:
+            raise HTTPException(status_code=400, detail="invalid sticker payload")
+
     existing = db.scalar(
         select(Message).where(
             and_(
@@ -754,7 +775,7 @@ def create_message(
         client_message_id=payload.client_message_id,
         body=payload.body,
         original_body=payload.original_body,
-        kind=payload.kind,
+        kind=kind,
         reply_to_id=payload.reply_to_id,
     )
     db.add(row)
@@ -779,7 +800,7 @@ def create_message(
     # 相手がカドボットなら自動返信をスケジュール
     bot_id = getattr(app.state, "bot_user_id", None)
     if bot_id and bot_id != user.id and bot_id in _member_ids(db, conversation_id):
-        bot.schedule_bot_reply(bot_id, conversation_id, row.id, payload.body)
+        bot.schedule_bot_reply(bot_id, conversation_id, row.id, payload.body, kind=kind)
 
     reactions = _reaction_groups(db, [row.id])
     replies = _reply_previews(db, [row])
@@ -946,6 +967,112 @@ def search_messages(
             )
         )
     return results
+
+
+# ---------- スタンプ ----------
+
+MAX_STICKERS_PER_USER = 50
+MAX_STICKER_BYTES = 500_000
+ALLOWED_STICKER_TYPES = {"image/png", "image/jpeg", "image/webp"}
+
+_IMAGE_SIGNATURES = [
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"RIFF", "image/webp"),  # RIFF....WEBP
+]
+
+
+def _sniff_image(data: bytes) -> str | None:
+    for sig, mime in _IMAGE_SIGNATURES:
+        if data.startswith(sig):
+            if mime == "image/webp" and data[8:12] != b"WEBP":
+                continue
+            return mime
+    return None
+
+
+@app.get("/v1/stickers", response_model=list[StickerMeta])
+def list_stickers(
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> list[StickerMeta]:
+    rows = db.scalars(
+        select(Sticker)
+        .where(and_(Sticker.owner_id == user.id, Sticker.deleted_at.is_(None)))
+        .order_by(Sticker.created_at.desc())
+    ).all()
+    return [StickerMeta(id=r.id, created_at=r.created_at) for r in rows]
+
+
+@app.post("/v1/stickers", response_model=StickerMeta)
+def upload_sticker(
+    payload: StickerUploadRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> StickerMeta:
+    limiter.check(f"sticker:{user.id}", limit=20, window_seconds=3600)
+
+    count = db.scalar(
+        select(func.count())
+        .select_from(Sticker)
+        .where(and_(Sticker.owner_id == user.id, Sticker.deleted_at.is_(None)))
+    ) or 0
+    if count >= MAX_STICKERS_PER_USER:
+        raise HTTPException(status_code=400, detail="sticker limit reached")
+
+    try:
+        data = base64.b64decode(payload.image_base64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="invalid base64 image")
+
+    if len(data) > MAX_STICKER_BYTES:
+        raise HTTPException(status_code=400, detail="sticker too large (max 500KB)")
+    if len(data) < 100:
+        raise HTTPException(status_code=400, detail="image data too small")
+
+    sniffed = _sniff_image(data)
+    if sniffed is None or payload.content_type not in ALLOWED_STICKER_TYPES:
+        raise HTTPException(status_code=400, detail="unsupported image type (png/jpeg/webp)")
+
+    row = Sticker(
+        id=str(uuid.uuid4()),
+        owner_id=user.id,
+        content_type=sniffed,  # 申告値ではなく実データの判定結果を信用する
+        data=data,
+    )
+    db.add(row)
+    db.commit()
+    return StickerMeta(id=row.id, created_at=row.created_at)
+
+
+@app.get("/v1/stickers/{sticker_id}/image")
+def sticker_image(
+    sticker_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    row = db.get(Sticker, sticker_id)
+    if not row or row.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="sticker not found")
+    # IDはUUIDで推測不能。認証済みユーザーのみ取得可 (受信者も表示できる必要があるため所有者限定にはしない)
+    return Response(
+        content=row.data,
+        media_type=row.content_type,
+        headers={"Cache-Control": "private, max-age=86400, immutable"},
+    )
+
+
+@app.delete("/v1/stickers/{sticker_id}")
+def delete_sticker(
+    sticker_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    row = db.get(Sticker, sticker_id)
+    if row and row.owner_id == user.id and row.deleted_at is None:
+        row.deleted_at = utc_now()
+        db.commit()
+    return {"status": "ok"}
 
 
 # ---------- やわらか変換 (Gemini + フォールバック) ----------

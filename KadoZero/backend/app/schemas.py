@@ -142,6 +142,20 @@ class SearchResult(BaseModel):
     conversation_title: str | None
 
 
+# ---------- Stickers ----------
+
+
+class StickerMeta(BaseModel):
+    id: str
+    created_at: datetime
+
+
+class StickerUploadRequest(BaseModel):
+    # クライアント側で512px以下に縮小したPNG/JPEG/WebPをbase64で送る
+    image_base64: str = Field(max_length=1_400_000)  # base64で約1MB → 実データ約750KB
+    content_type: str = Field(max_length=32)
+
+
 # ---------- Analyze (やわらか変換) ----------
 
 

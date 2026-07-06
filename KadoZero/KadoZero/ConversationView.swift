@@ -13,6 +13,7 @@ import SwiftUI
 struct ConversationView: View {
     @State var viewModel: ConversationViewModel
     @FocusState private var inputFocused: Bool
+    @State private var showStickerPicker = false
 
     var body: some View {
         ZStack {
@@ -42,7 +43,7 @@ struct ConversationView: View {
                 if let reply = viewModel.replyTarget {
                     ReplyComposeBar(
                         senderName: reply.senderID == viewModel.currentUserID ? "自分" : viewModel.partnerName,
-                        body: reply.body
+                        body: kzPreviewText(reply.body, kind: reply.kind)
                     ) {
                         viewModel.replyTarget = nil
                     }
@@ -53,7 +54,8 @@ struct ConversationView: View {
                     text: $viewModel.inputText,
                     isSendDisabled: viewModel.isSendDisabled,
                     focus: $inputFocused,
-                    onSend: viewModel.sendMessage
+                    onSend: viewModel.sendMessage,
+                    onSticker: { showStickerPicker = true }
                 )
                 .onChange(of: viewModel.inputText) { _, _ in
                     viewModel.inputChanged()
@@ -79,6 +81,13 @@ struct ConversationView: View {
         }
         .onDisappear {
             viewModel.onDisappear()
+        }
+        .sheet(isPresented: $showStickerPicker) {
+            StickerPickerSheet(session: viewModel.session) { payload in
+                viewModel.sendSticker(payload)
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .alert("エラー", isPresented: Binding(
             get: { viewModel.errorMessage != nil },
@@ -117,6 +126,7 @@ struct ConversationView: View {
                             isRead: viewModel.isReadByPartner(item),
                             currentUserID: viewModel.currentUserID,
                             partnerName: viewModel.partnerName,
+                            session: viewModel.session,
                             onReply: { viewModel.replyTarget = item },
                             onReaction: { emoji in
                                 Task { await viewModel.toggleReaction(item, emoji: emoji) }
@@ -166,6 +176,7 @@ struct MessageBubbleRow: View {
     let isRead: Bool
     let currentUserID: String
     let partnerName: String
+    let session: SessionStore
     let onReply: () -> Void
     let onReaction: (String) -> Void
     let onUnsend: () -> Void
@@ -216,12 +227,25 @@ struct MessageBubbleRow: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(bubbleShape.fill(Color(uiColor: .secondarySystemBackground).opacity(0.6)))
+            } else if item.kind == "sticker" {
+                // スタンプ: バブル背景なしで大きく表示
+                StickerBubbleView(session: session, body: item.body)
+                    .opacity(item.state == .sending ? 0.55 : 1)
+                    .contextMenu { contextMenuItems }
+
+                if !item.reactions.isEmpty {
+                    ReactionChipsView(
+                        reactions: item.reactions,
+                        currentUserID: currentUserID,
+                        onTap: onReaction
+                    )
+                }
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     if let reply = item.replyTo {
                         ReplyQuoteView(
                             senderName: reply.senderId == currentUserID ? "自分" : partnerName,
-                            body: reply.body,
+                            body: StickerPayload(body: reply.body) != nil ? "スタンプ" : reply.body,
                             isMine: isMine
                         )
                     }
@@ -321,10 +345,12 @@ struct MessageBubbleRow: View {
             Label("リプライ", systemImage: "arrowshape.turn.up.left")
         }
 
-        Button {
-            UIPasteboard.general.string = item.body
-        } label: {
-            Label("コピー", systemImage: "doc.on.doc")
+        if item.kind != "sticker" {
+            Button {
+                UIPasteboard.general.string = item.body
+            } label: {
+                Label("コピー", systemImage: "doc.on.doc")
+            }
         }
 
         if isMine, item.state == .sent,
@@ -488,6 +514,7 @@ struct ChatInputBar: View {
     let isSendDisabled: Bool
     var focus: FocusState<Bool>.Binding
     let onSend: () -> Void
+    var onSticker: (() -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 10) {
@@ -498,6 +525,16 @@ struct ChatInputBar: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
                     .focused(focus)
+
+                if let onSticker {
+                    Button(action: onSticker) {
+                        Image(systemName: "face.smiling")
+                            .font(.system(size: 20))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.trailing, 10)
+                    .padding(.bottom, 8)
+                }
             }
             .background(Capsule().fill(Color(uiColor: .secondarySystemBackground)))
 

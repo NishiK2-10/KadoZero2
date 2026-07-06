@@ -200,7 +200,8 @@ struct APIClient: Sendable {
         clientMessageID: String,
         body: String,
         originalBody: String?,
-        replyToID: String? = nil
+        replyToID: String? = nil,
+        kind: String = "text"
     ) async throws -> MessageDTO {
         try await send(
             MessageDTO.self, path: "/v1/conversations/\(conversationID)/messages", method: "POST",
@@ -209,10 +210,43 @@ struct APIClient: Sendable {
                 clientMessageId: clientMessageID,
                 body: body,
                 originalBody: originalBody,
-                kind: "text",
+                kind: kind,
                 replyToId: replyToID
             )
         )
+    }
+
+    // MARK: - スタンプ
+
+    func fetchStickers(accessToken: String) async throws -> [StickerMeta] {
+        try await send([StickerMeta].self, path: "/v1/stickers", method: "GET", accessToken: accessToken)
+    }
+
+    func uploadSticker(accessToken: String, pngData: Data) async throws -> StickerMeta {
+        try await send(
+            StickerMeta.self, path: "/v1/stickers", method: "POST",
+            accessToken: accessToken,
+            body: StickerUploadRequest(
+                imageBase64: pngData.base64EncodedString(),
+                contentType: "image/png"
+            )
+        )
+    }
+
+    func deleteSticker(accessToken: String, stickerID: String) async throws {
+        _ = try await send(
+            StatusResponse.self, path: "/v1/stickers/\(stickerID)", method: "DELETE", accessToken: accessToken
+        )
+    }
+
+    /// スタンプ画像の生データ取得 (認証付き)
+    func fetchStickerImage(accessToken: String, stickerID: String) async throws -> Data {
+        let request = try makeRequest(
+            path: "/v1/stickers/\(stickerID)/image", method: "GET", accessToken: accessToken
+        )
+        let (data, response) = try await Self.session.data(for: request)
+        try Self.validate(response, data: data)
+        return data
     }
 
     func unsendMessage(accessToken: String, messageID: String) async throws {

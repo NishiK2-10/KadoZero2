@@ -185,6 +185,46 @@ struct SearchResult: Codable, Identifiable {
     var id: String { message.id }
 }
 
+// MARK: - スタンプ
+
+struct StickerMeta: Codable, Identifiable, Equatable {
+    let id: String
+    let createdAt: Date
+}
+
+struct StickerUploadRequest: Codable {
+    let imageBase64: String
+    let contentType: String
+}
+
+/// スタンプメッセージの body 表現: "emoji:😂" or "img:<sticker_id>"
+enum StickerPayload {
+    case emoji(String)
+    case image(stickerID: String)
+
+    init?(body: String) {
+        if body.hasPrefix("emoji:") {
+            self = .emoji(String(body.dropFirst(6)))
+        } else if body.hasPrefix("img:") {
+            self = .image(stickerID: String(body.dropFirst(4)))
+        } else {
+            return nil
+        }
+    }
+
+    var body: String {
+        switch self {
+        case .emoji(let e): return "emoji:\(e)"
+        case .image(let id): return "img:\(id)"
+        }
+    }
+}
+
+/// トーク一覧やリプライ引用でのプレビュー文字列
+func kzPreviewText(_ body: String, kind: String) -> String {
+    kind == "sticker" ? "スタンプ" : body
+}
+
 // MARK: - やわらか変換
 
 struct AnalyzeRequest: Codable {
