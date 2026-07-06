@@ -214,7 +214,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 082C154A2F97117F005CF1FF /* Build configuration list for PBXProject "KadoZero" */;
+			buildConfigurationList = 082C154A2F97117F005CF1FF /* Build configuration list for PBXProject "KadoZero2" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -442,7 +442,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				KADOZERO_API_BASE_URL = "https://kadozero-api.onrender.com";
+				KADOZERO_API_BASE_URL = "https://kadozero2-api.onrender.com";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -482,7 +482,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				KADOZERO_API_BASE_URL = "https://kadozero-api.onrender.com";
+				KADOZERO_API_BASE_URL = "https://kadozero2-api.onrender.com";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -591,7 +591,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		082C154A2F97117F005CF1FF /* Build configuration list for PBXProject "KadoZero" */ = {
+		082C154A2F97117F005CF1FF /* Build configuration list for PBXProject "KadoZero2" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				082C156E2F971181005CF1FF /* Debug */,

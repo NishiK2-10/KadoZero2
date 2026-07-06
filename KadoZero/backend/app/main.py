@@ -12,7 +12,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import gemini, softener
+from . import bot, gemini, softener
 from .db import Base, SessionLocal, engine
 from .db_models import (
     Conversation,
@@ -79,6 +79,7 @@ async def lifespan(app: FastAPI):
     if not os.getenv("JWT_SECRET"):
         raise RuntimeError("JWT_SECRET is required in environment")
     manager.loop = asyncio.get_running_loop()
+    app.state.bot_user_id = bot.ensure_bot_user()
     yield
 
 
@@ -774,6 +775,11 @@ def create_message(
     db.refresh(row)
 
     _broadcast_message(db, row, user.id)
+
+    # 相手がカドボットなら自動返信をスケジュール
+    bot_id = getattr(app.state, "bot_user_id", None)
+    if bot_id and bot_id != user.id and bot_id in _member_ids(db, conversation_id):
+        bot.schedule_bot_reply(bot_id, conversation_id, row.id, payload.body)
 
     reactions = _reaction_groups(db, [row.id])
     replies = _reply_previews(db, [row])
